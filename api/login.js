@@ -38,6 +38,7 @@ module.exports = async (req, res) => {
     await wait(700);
     return json(res, locked ? 429 : 401, locked ? { erro: "bloqueado", minutos: 30 } : { erro: "senha", restam: LIMIT - fails });
   } catch (e) {
+    console.error("ERRO", "api/login.js", e && e.message);
     return json(res, 500, { erro: "servidor" });
   }
 };

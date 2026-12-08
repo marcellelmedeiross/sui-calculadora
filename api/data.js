@@ -35,6 +35,7 @@ module.exports = async (req, res) => {
     }
     return json(res, 405, { erro: "método" });
   } catch (e) {
+    console.error("ERRO", "api/data.js", e && e.message);
     return json(res, 500, { erro: "servidor" });
   }
 };
