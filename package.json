@@ -1,0 +1,7 @@
+{
+  "name": "sui-calculadora",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Calculadora de custo e preço da Sui Cakes (uso interno)",
+  "engines": { "node": ">=20" }
+}
