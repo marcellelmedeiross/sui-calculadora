@@ -67,20 +67,55 @@ function json(res, code, obj) {
   res.end(JSON.stringify(obj));
 }
 
+// Cria as tabelas privadas no banco da integração Vercel ↔ Supabase (uma vez por instância).
+const DDL = `
+create table if not exists public.calc_docs (
+  kind text not null, id text not null, data jsonb not null,
+  updated_at timestamptz not null default now(), primary key (kind, id));
+create table if not exists public.calc_attempts (
+  key text primary key, fails integer not null default 0,
+  window_start timestamptz not null default now(), locked_until timestamptz);
+alter table public.calc_docs enable row level security;
+alter table public.calc_attempts enable row level security;
+revoke all on public.calc_docs, public.calc_attempts from anon, authenticated;
+grant all on public.calc_docs, public.calc_attempts to service_role;
+notify pgrst, 'reload schema';`;
+let ready = null;
+function ensureSchema() {
+  if (!ready) ready = (async () => {
+    const urls = [process.env.POSTGRES_URL_NON_POOLING, process.env.POSTGRES_URL].filter(Boolean);
+    if (!urls.length) return false;
+    const postgres = require("postgres");
+    for (const u of urls) {
+      const sql = postgres(u, { ssl: "require", prepare: false, max: 1, connect_timeout: 8, idle_timeout: 2 });
+      try { await sql.unsafe(DDL); await sql.end({ timeout: 2 }); return true; }
+      catch (e) { console.error("SCHEMA falhou", e && e.message); try { await sql.end({ timeout: 1 }); } catch {} }
+    }
+    return false;
+  })().catch(() => false);
+  return ready;
+}
+
 async function sb(path, { method = "GET", body, prefer } = {}) {
   // tenta as chaves de servidor da integração (a nova "secret" e a service_role)
   const keys = ["SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY"]
     .map((n) => [n, process.env[n]]).filter(([, v]) => v);
   if (!keys.length) throw new Error("falta chave do Supabase");
+  if (await ensureSchema()) await new Promise((r) => setTimeout(r, 0));
   const base = (process.env.NEXT_PUBLIC_SUPABASE_URL || need("SUPABASE_URL")).replace(/\/$/, "");
   let last = 0;
   for (const [name, key] of keys) {
     const headers = { apikey: key, "Content-Type": "application/json" };
     if (key.startsWith("eyJ")) headers.Authorization = "Bearer " + key;
     if (prefer) headers.Prefer = prefer;
-    const r = await fetch(base + "/rest/v1/" + path, {
+    const go = () => fetch(base + "/rest/v1/" + path, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body),
     });
+    let r = await go();
+    for (let i = 0; i < 3 && r.status === 404; i++) {   // cache do PostgREST ainda sem as tabelas novas
+      await new Promise((ok) => setTimeout(ok, 1200));
+      r = await go();
+    }
     if (r.ok) {
       const t = await r.text();
       return t ? JSON.parse(t) : null;

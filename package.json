@@ -2,6 +2,11 @@
   "name": "sui-calculadora",
   "private": true,
   "version": "1.0.0",
-  "description": "Calculadora de custo e preço da Sui Cakes (uso interno)",
-  "engines": { "node": ">=20" }
+  "description": "Calculadora de custo e pre\u00e7o da Sui Cakes (uso interno)",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "postgres": "^3.4.5"
+  }
 }
