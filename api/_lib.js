@@ -68,16 +68,28 @@ function json(res, code, obj) {
 }
 
 async function sb(path, { method = "GET", body, prefer } = {}) {
-  const key = need("SUPABASE_SERVICE_ROLE_KEY");
-  const headers = { apikey: key, "Content-Type": "application/json" };
-  if (key.startsWith("eyJ")) headers.Authorization = "Bearer " + key;
-  if (prefer) headers.Prefer = prefer;
-  const r = await fetch(need("SUPABASE_URL").replace(/\/$/, "") + "/rest/v1/" + path, {
-    method, headers, body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (!r.ok) throw new Error("supabase " + r.status);
-  const t = await r.text();
-  return t ? JSON.parse(t) : null;
+  // tenta as chaves de servidor da integração (a nova "secret" e a service_role)
+  const keys = ["SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY"]
+    .map((n) => [n, process.env[n]]).filter(([, v]) => v);
+  if (!keys.length) throw new Error("falta chave do Supabase");
+  const base = (process.env.NEXT_PUBLIC_SUPABASE_URL || need("SUPABASE_URL")).replace(/\/$/, "");
+  let last = 0;
+  for (const [name, key] of keys) {
+    const headers = { apikey: key, "Content-Type": "application/json" };
+    if (key.startsWith("eyJ")) headers.Authorization = "Bearer " + key;
+    if (prefer) headers.Prefer = prefer;
+    const r = await fetch(base + "/rest/v1/" + path, {
+      method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (r.ok) {
+      const t = await r.text();
+      return t ? JSON.parse(t) : null;
+    }
+    last = r.status;
+    console.error("SB falhou", name, "prefixo=" + key.slice(0, 7), "status=" + r.status, "host=" + base.replace("https://", ""));
+    if (r.status !== 401 && r.status !== 403) break;
+  }
+  throw new Error("supabase " + last);
 }
 
 const same = (a, b) => {
